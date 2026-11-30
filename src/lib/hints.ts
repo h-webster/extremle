@@ -1,4 +1,6 @@
 import { getAredlTagsByLevelId } from "@/lib/aredl";
+import { getCachedGdLevel, setCachedGdLevel } from "@/lib/gdLevelCache";
+import { fetchGdLevelOfficial } from "@/lib/gdServers";
 import { getDemonDetail, listTierLabel, type PointercrateDemon } from "@/lib/pointercrate";
 import type { Difficulty, FullReveal, RevealedHints, SongInfo } from "@/types/game";
 
@@ -9,18 +11,46 @@ interface GdBrowserLevel {
   likes?: number;
 }
 
-/** Single shared fetch — GDBrowser is an unofficial fallback keyed by the raw GD level_id, used for both song info and download/like counts. */
-async function fetchGdBrowserLevel(levelId: number | null): Promise<GdBrowserLevel | null> {
-  if (!levelId) return null;
+/** Live fetch from GDBrowser, an unofficial source keyed by the raw GD level_id. Returns null on any failure (it often hits a Cloudflare challenge). */
+async function fetchGdBrowserLevelLive(levelId: number): Promise<GdBrowserLevel | null> {
   try {
     const res = await fetch(`https://gdbrowser.com/api/level/${levelId}`, {
       next: { revalidate: 21600 },
     });
     if (!res.ok) return null;
-    return await res.json();
+    const body = (await res.json()) as GdBrowserLevel;
+    // Only count it as a success if it actually carries the fields we use.
+    if (!body?.songName && body?.downloads == null) return null;
+    return body;
   } catch {
     return null;
   }
+}
+
+/**
+ * Song info and download/like counts for a level. Reads the Redis cache first
+ * (see gdLevelCache.ts; `npm run seed-gd-levels` pre-fills it for the whole
+ * pool), so one successful fetch per level is enough, ever. On a miss it asks
+ * the official GD servers first, then GDBrowser as a backup.
+ */
+async function fetchGdBrowserLevel(levelId: number | null): Promise<GdBrowserLevel | null> {
+  if (!levelId) return null;
+  const cached = await getCachedGdLevel(levelId);
+  if (cached) return cached;
+
+  const live = (await fetchGdLevelOfficial(levelId)) ?? (await fetchGdBrowserLevelLive(levelId));
+  if (live) {
+    const entry = {
+      songName: live.songName,
+      songAuthor: live.songAuthor,
+      downloads: live.downloads,
+      likes: live.likes,
+      fetchedAt: Date.now(),
+    };
+    await setCachedGdLevel(levelId, entry);
+    return entry;
+  }
+  return null;
 }
 
 function songFromLevel(level: GdBrowserLevel | null): SongInfo | null {

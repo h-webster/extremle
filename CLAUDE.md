@@ -140,6 +140,13 @@ Base URL: `https://api.aredl.net/v2/api`. Public, no auth required. Since the pi
 
 Both APIs expose the underlying GD `level_id` directly, so song lookup no longer depends on AREDL specifically: cross-reference `https://gdbrowser.com/api/level/{level_id}` → `songName`, `songAuthor`. Unofficial fallback, not a source of truth — it just fills in what neither list API tracks.
 
+### GD level data: official servers + permanent cache (2026-11-29)
+
+GDBrowser (song, downloads, likes) started returning a Cloudflare challenge (403), so the Easy song hint, the Hard/Extreme downloads/likes hint, and the reveal's song all fell back to "unavailable" — Extreme was left with only the list-tier hint. Fixed two ways:
+- **Source**: [src/lib/gdServers.ts](src/lib/gdServers.ts) queries the official GD servers directly (`boomlings.com/database/getGJLevels21.php`, `type=10`, comma-separated level ids). Quirks: the servers 403 any request with a normal `User-Agent`, so it's sent empty; the `secret` is the game client's public constant. Custom songs come from the response's songs section, built-in songs from a small index table. GDBrowser stays as a backup.
+- **Cache**: [src/lib/gdLevelCache.ts](src/lib/gdLevelCache.ts) stores each level's data in Redis under `demonle:gdlevel:{level_id}`, kept forever and never refetched (songs don't change; download/like counts drift slowly enough for rough hints). `fetchGdBrowserLevel()` in `hints.ts` reads cache → official servers → GDBrowser.
+- **Seeding**: `npm run seed-gd-levels` ([scripts/seed-gd-levels.mjs](scripts/seed-gd-levels.mjs), dry run by default, `--yes` to write, skips already-cached levels) fills the cache for the whole current pool. Already run once for all 150 levels. Re-run it when new levels are placed, as a backup in case the official servers block requests from Vercel's edge (untested from Vercel).
+
 ### Caching strategy
 
 Don't hit either API on every page load:

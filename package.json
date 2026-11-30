@@ -9,7 +9,8 @@
     "lint": "eslint",
     "list-pool": "node scripts/list-pool.mjs",
     "merge-completion-stats": "node scripts/merge-completion-stats.mjs",
-    "fix-target": "node scripts/fix-target.mjs"
+    "fix-target": "node scripts/fix-target.mjs",
+    "seed-gd-levels": "node scripts/seed-gd-levels.mjs"
   },
   "dependencies": {
     "@upstash/redis": "^1.38.2",
