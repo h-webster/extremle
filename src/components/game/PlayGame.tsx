@@ -164,6 +164,7 @@ export default function PlayGame({
             guesses={guesses}
             status={status}
             puzzleNumber={puzzleNum}
+            date={date}
             difficulty={difficulty}
             unlockedTier={justUnlocked}
             onSwitchTier={onSwitchTier}

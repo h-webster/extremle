@@ -55,6 +55,21 @@ export async function recordCompletion(
   }
 }
 
+/** Current counts for one puzzle date+difficulty, in a single MGET. Read-only. */
+export async function getCompletionStats(
+  date: string,
+  difficulty: Difficulty
+): Promise<CompletionStats | null> {
+  if (!redis) return null;
+  try {
+    const [played, won] = await redis.mget<(number | null)[]>(playedKey(date, difficulty), wonKey(date, difficulty));
+    return { played: Number(played ?? 0), won: Number(won ?? 0) };
+  } catch (err) {
+    console.error("Failed to read completion stats", err);
+    return null;
+  }
+}
+
 /**
  * Total finished games (all three difficulties combined) for each of the given
  * dates, in a single MGET. Dates nobody finished come back as 0. Returns null

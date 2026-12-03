@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { MAX_GUESSES, type Difficulty, type GuessResponse } from "@/types/game";
+import { MAX_GUESSES, type CompletionStats, type Difficulty, type GuessResponse } from "@/types/game";
 import { DiamondGlyph, TriangleGlyph } from "@/components/game/glyphs";
 import { roughCount } from "@/lib/format";
 
@@ -9,6 +9,7 @@ interface ResultPanelProps {
   guesses: GuessResponse[];
   status: "won" | "lost";
   puzzleNumber: number;
+  date: string;
   difficulty: Difficulty;
   unlockedTier?: "hard" | "extreme" | null;
   onSwitchTier?: (tier: Difficulty) => void;
@@ -81,10 +82,12 @@ export default function ResultPanel({
   guesses,
   status,
   puzzleNumber,
+  date,
   difficulty,
   unlockedTier,
   onSwitchTier,
 }: ResultPanelProps) {
+  const [liveStats, setLiveStats] = useState<CompletionStats | null>(null);
   const [countdown, setCountdown] = useState("");
   const [copied, setCopied] = useState(false);
   const [barWidth, setBarWidth] = useState(0);
@@ -98,6 +101,21 @@ export default function ResultPanel({
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/completions/stats?date=${encodeURIComponent(date)}&difficulty=${difficulty}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((stats: CompletionStats | null) => {
+        if (!cancelled && stats) setLiveStats(stats);
+      })
+      .catch(() => {
+        // stat is optional — keep showing the saved counts
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [date, difficulty]);
+
+  useEffect(() => {
     // rAF so the browser paints the 0% bar first, letting the CSS transition animate the fill.
     const frame = requestAnimationFrame(() => setBarWidth((guesses.length / MAX_GUESSES) * 100));
     return () => cancelAnimationFrame(frame);
@@ -105,7 +123,13 @@ export default function ResultPanel({
 
   const last = guesses[guesses.length - 1];
   const reveal = last?.reveal;
-  const completionStats = last?.completionStats;
+  const savedStats = last?.completionStats ?? null;
+  // The saved counts are from the moment this player finished; prefer fresher
+  // ones from the server. The fresh read is edge-cached for a minute, so right
+  // after finishing it can briefly be older than the saved copy — take
+  // whichever has more plays.
+  const completionStats =
+    liveStats && (!savedStats || liveStats.played >= savedStats.played) ? liveStats : savedStats;
   const finalPercent =
     completionStats && completionStats.played > 0
       ? Math.round((completionStats.won / completionStats.played) * 100)
