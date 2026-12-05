@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { recordCompletion } from "@/lib/completions";
-import { getDailyTarget, todayUTC } from "@/lib/daily";
+import { getDailyTarget, getGuessablePool, todayUTC } from "@/lib/daily";
 import { buildFullReveal, buildHints } from "@/lib/hints";
 import { MAX_GUESSES, type Difficulty, type GuessResponse } from "@/types/game";
 
@@ -50,9 +50,12 @@ export async function POST(request: NextRequest) {
     // The target may have fallen off the live pool since it was frozen (see
     // src/lib/targets.ts) — `target` itself is already fully resolved either
     // way, so accept a guess against it even when `pool` doesn't contain it.
+    // Older dates also accept levels missing from their snapshot (see
+    // getGuessablePool) — only looked up when the snapshot doesn't have it.
     const guessed =
       pool.find((demon) => demon.id === guessLevelId) ??
-      (guessLevelId === target.id ? target : undefined);
+      (guessLevelId === target.id ? target : undefined) ??
+      (await getGuessablePool(resolvedDate)).find((demon) => demon.id === guessLevelId);
 
     if (!guessed) {
       return NextResponse.json({ error: "Unknown level for today's pool" }, { status: 400 });

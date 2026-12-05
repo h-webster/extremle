@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getPoolForDate } from "@/lib/daily";
+import { getGuessablePool } from "@/lib/daily";
 import { getDailyPool, resolveDemonById } from "@/lib/pointercrate";
 import { getFrozenTargetId } from "@/lib/targets";
 import type { Difficulty, LevelOption } from "@/types/game";
@@ -21,14 +21,15 @@ export async function GET(request: NextRequest) {
   }
 
   // A date-scoped search (always sent by GuessInput, for "today" and archive
-  // alike) reads from that date's frozen pool snapshot once one exists, so
-  // the guessable options match what was actually available the day the
-  // puzzle was first played instead of drifting with the live top-150.
+  // alike) reads from that date's frozen pool snapshot, so the options match
+  // what was available the day the puzzle was played. For older dates with
+  // unreliable snapshots, getGuessablePool also adds levels that have since
+  // dropped off the list (see daily.ts).
   const date = request.nextUrl.searchParams.get("date");
 
   let pool;
   try {
-    pool = date ? await getPoolForDate(date) : await getDailyPool();
+    pool = date ? await getGuessablePool(date) : await getDailyPool();
   } catch (err) {
     console.error("GET /api/levels: failed to load pool", err);
     return NextResponse.json({ error: "Failed to load level pool" }, { status: 502 });

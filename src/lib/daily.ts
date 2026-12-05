@@ -1,4 +1,4 @@
-import { getDailyPool, resolveDemonById, type PointercrateDemon } from "@/lib/pointercrate";
+import { getDailyPool, getRatedList, resolveDemonById, type PointercrateDemon } from "@/lib/pointercrate";
 import { SCHEDULE } from "@/lib/schedule";
 import { freezePool, freezeTargetId, getFrozenPool, getFrozenTargetId, getFrozenTargetIds } from "@/lib/targets";
 import type { Difficulty } from "@/types/game";
@@ -94,6 +94,50 @@ export async function getPoolForDate(dateStr: string): Promise<PointercrateDemon
   const pool = await getDailyPool();
   await freezePool(dateStr, pool);
   return pool;
+}
+
+/**
+ * Pool snapshots for dates before this are unreliable: dates before
+ * 2026-09-13 were snapshotted whenever someone first replayed them (often
+ * weeks later), and everything before the 2026-11-12 rated-only fix used
+ * pointercrate's Rated+ ordering, which left out the bottom ~10 real
+ * Demonlist levels. Snapshots from this date on were taken on the day itself.
+ */
+const RELIABLE_POOL_START = "2026-11-13";
+
+/** How deep into today's list an unreliable-snapshot date can still guess. */
+const LEGACY_GUESS_DEPTH = 200;
+
+/**
+ * Every level a player may guess for a date: that date's frozen pool, plus
+ * (for dates before RELIABLE_POOL_START only) every rated level down to
+ * #LEGACY_GUESS_DEPTH on today's list that the snapshot is missing, at its
+ * current position. That way a level that was on the list back then but has
+ * since dropped off stays guessable. Snapshot entries come first, and
+ * duplicate entries in old snapshots are removed.
+ */
+export async function getGuessablePool(dateStr: string): Promise<PointercrateDemon[]> {
+  const snapshot = await getPoolForDate(dateStr);
+  const seen = new Set<number>();
+  const result: PointercrateDemon[] = [];
+  for (const demon of snapshot) {
+    if (seen.has(demon.id)) continue;
+    seen.add(demon.id);
+    result.push(demon);
+  }
+  if (dateStr >= RELIABLE_POOL_START) return result;
+
+  try {
+    const names = new Set(result.map((d) => d.name.toLowerCase()));
+    for (const demon of await getRatedList(LEGACY_GUESS_DEPTH)) {
+      if (seen.has(demon.id) || names.has(demon.name.toLowerCase())) continue;
+      seen.add(demon.id);
+      result.push(demon);
+    }
+  } catch (err) {
+    console.error("getGuessablePool: failed to load extended list", dateStr, err);
+  }
+  return result;
 }
 
 /**

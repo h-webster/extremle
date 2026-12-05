@@ -198,6 +198,14 @@ Freezing the *target* alone still left the surrounding pool live: replaying an o
 
 **Same known limitation as target freezing**: only prevents future drift — a date that already drifted before this shipped gets a pool snapshot that's whatever's live *now*, not what was live back then, the first time it's replayed post-deploy (mirrors the existing `fix-target.mjs` caveat above; there's no equivalent "fix pool" script since a wrong historical pool is a much lower-stakes staleness than a wrong target). Verified live against production Redis: froze `demonle:pool:2026-08-10` on first request, confirmed `/api/levels?date=2026-08-10` and `/api/guess` against that date both read back the frozen 150-entry snapshot consistently.
 
+### Older archive dates: fallen-off levels stay guessable (2026-12-04)
+
+User report: on old archive puzzles, levels that were on the list back then but have since dropped off couldn't be guessed. Inspecting every `demonle:pool:{date}` snapshot showed why: dates before 2026-09-13 were snapshotted whenever someone first replayed them (e.g. Aug 16–19 hold November lists), several August dates had no snapshot at all, and every snapshot before the 2026-11-12 rated-only fix used the Rated+ ordering (missing the bottom ~10 real Demonlist levels). Pointercrate's position-history endpoint (`/demons/{id}/audit/movement/`) isn't publicly usable (422), so the real historical lists can't be rebuilt.
+
+Fix: `getGuessablePool(date)` in [daily.ts](src/lib/daily.ts), used by `/api/levels` and as a fallback in `/api/guess`. For dates before `RELIABLE_POOL_START` (2026-11-13) it returns the snapshot plus every rated level down to #`LEGACY_GUESS_DEPTH` (200) on today's list that the snapshot is missing, at its current position. Snapshots from 2026-11-13 on are exact and stay strict. Accepted tradeoff: old dates also offer some levels that weren't on the list that day (newer placements, levels that were always below #150); guessing them is just a wrong guess with a correct arrow. Snapshots themselves are unchanged.
+
+Also found: some snapshots list the same level twice (paging through `/demons/listed/` returned duplicates near page boundaries). `getRatedList(size)` in `pointercrate.ts` (which `getDailyPool()` now wraps) dedupes by id, and `getGuessablePool` dedupes existing snapshots.
+
 ## Rated-only pool + better seeded picks (2026-11-12)
 
 Found after ~1 month unmaintained (the seeded picks had been running unattended since the schedule ran out on 2026-10-12):

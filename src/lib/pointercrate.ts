@@ -89,16 +89,25 @@ async function fetchListedPage(after: number, limit: number): Promise<RawPointer
  * pointercrate's Rated+ List) are excluded.
  */
 export async function getDailyPool(): Promise<PointercrateDemon[]> {
-  const rated: PointercrateDemon[] = [];
+  return getRatedList(EXTENDED_LIST_SIZE);
+}
+
+/**
+ * The top `size` rated levels by Demonlist position. Pages through the Rated+
+ * ordering, skips unrated levels, and drops duplicates (paging has been seen
+ * to return the same level twice around page boundaries).
+ */
+export async function getRatedList(size: number): Promise<PointercrateDemon[]> {
+  const rated = new Map<number, PointercrateDemon>();
   let after = 0;
-  while (rated.length < EXTENDED_LIST_SIZE) {
+  while (rated.size < size) {
     const page = await fetchListedPage(after, 100);
     if (page.length === 0) break;
     for (const demon of page) {
-      if (demon.rated === false || demon.rated_position == null) continue;
+      if (demon.rated === false || demon.rated_position == null || rated.has(demon.id)) continue;
       const d = normalizePosition(demon);
       // Copy only the PointercrateDemon fields so frozen pool snapshots keep the same shape as before.
-      rated.push({
+      rated.set(d.id, {
         id: d.id,
         position: d.position,
         name: d.name,
@@ -112,9 +121,7 @@ export async function getDailyPool(): Promise<PointercrateDemon[]> {
     }
     after += page.length;
   }
-  return rated
-    .filter((d) => d.position <= EXTENDED_LIST_SIZE)
-    .sort((a, b) => a.position - b.position);
+  return [...rated.values()].filter((d) => d.position <= size).sort((a, b) => a.position - b.position);
 }
 
 export async function getDemonDetail(id: number): Promise<PointercrateDemonDetail> {
